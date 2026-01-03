@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Talabat Admin Panel</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            padding: 20px;
+        }
+
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            margin-top: 20px;
+        }
+
+        th,
+        td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+
+        th {
+            background-color: #f2f2f2;
+        }
+
+        .status-Pending {
+            color: orange;
+            font-weight: bold;
+        }
+
+        .status-Accepted {
+            color: blue;
+            font-weight: bold;
+        }
+
+        .status-Delivered {
+            color: green;
+            font-weight: bold;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Delivery Admin Dashboard</h1>
+    <div id="status">Connecting to database...</div>
+
+    <h2>Live Orders</h2>
+    <table id="ordersTable">
+        <thead>
+            <tr>
+                <th>Order ID</th>
+                <th>Customer</th>
+                <th>Pickup -> Dropoff</th>
+                <th>Cost</th>
+                <th>Status</th>
+                <th>Driver</th>
+            </tr>
+        </thead>
+        <tbody>
+            <!-- Rows will be added here -->
+        </tbody>
+    </table>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js";
+        import { getFirestore, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
+
+        // TODO: Paste your firebaseConfig here
+        const firebaseConfig = {
+            apiKey: "AIzaSyB2qBKznZgFKs6c62GTPr_GbW2cQEtth1M",
+            authDomain: "talabat-f5f46.firebaseapp.com",
+            projectId: "talabat-f5f46",
+            storageBucket: "talabat-f5f46.firebasestorage.app",
+            messagingSenderId: "237001088020",
+            appId: "1:237001088020:web:5cc3c03892cfebf683db01"
+        };
+
+        if (!firebaseConfig.apiKey) {
+            document.getElementById('status').innerText = "Please add Firebase Config in index.html line 42";
+        } else {
+            const app = initializeApp(firebaseConfig);
+            const db = getFirestore(app);
+            const statusDiv = document.getElementById('status');
+            const tbody = document.querySelector('#ordersTable tbody');
+
+            statusDiv.innerText = "Listening for orders...";
+
+            const unsub = onSnapshot(collection(db, "orders"), (snapshot) => {
+                tbody.innerHTML = ""; // Clear table
+                snapshot.forEach((doc) => {
+                    const data = doc.data();
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                    <td>${doc.id}</td>
+                    <td>${data.customerId}</td>
+                    <td>${data.pickup?.address} -> ${data.dropoff?.address}</td>
+                    <td>$${data.cost}</td>
+                    <td class="status-${data.status}">${data.status}</td>
+                    <td>${data.driverId || 'Pending'}</td>
+                  `;
+                    tbody.appendChild(tr);
+                });
+            });
+        }
+    </script>
+</body>
+
+</html>

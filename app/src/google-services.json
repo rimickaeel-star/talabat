@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "237001088020",
+    "project_id": "talabat-f5f46",
+    "storage_bucket": "talabat-f5f46.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:237001088020:android:fb71c9b7022cad5583db01",
+        "android_client_info": {
+          "package_name": "com.example.talabat"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAYMbFLfyWZ_hFkpmjQcjvebr8NXhR15kg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
