@@ -4,13 +4,12 @@ import com.example.talabat.model.Order
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.example.talabat.model.Location
+import com.google.android.gms.maps.model.LatLng
 
 class OrderRepository {
     private val db = FirebaseFirestore.getInstance()
     
     fun createOrder(order: Order, onSuccess: () -> Unit, onFailure: (Exception) -> Unit) {
-        // In a real app we would use data classes directly if configured with Proguard/Annotations
-        // For safety/ MVP, map manually or use the object.
         val orderMap = hashMapOf(
             "id" to order.id,
             "customerId" to order.customerId,
@@ -27,86 +26,144 @@ class OrderRepository {
                 "lng" to order.dropoff.lng,
                 "address" to order.dropoff.address
             ),
-            "timestamp" to order.timestamp
+            "size" to order.size,
+            "paymentMethod" to order.paymentMethod,
+            "isPaid" to order.isPaid,
+            "timestamp" to order.timestamp,
+            "scheduledTime" to order.scheduledTime,
+            "driverId" to null,
+            // New: Driver Location
+            "driverLoc" to null 
         )
 
-        db.collection("orders")
-            .add(orderMap)
+        db.collection("orders").document(order.id)
+            .set(orderMap)
             .addOnSuccessListener { onSuccess() }
             .addOnFailureListener { onFailure(it) }
     }
 
-    fun listenToPendingOrders(onOrdersUpdate: (List<Order>) -> Unit, onError: (Exception) -> Unit): ListenerRegistration {
+    // ... (Existing getAvailableOrders, getDriverOrders, acceptOrder, updateStatus)
+
+    fun getAvailableOrders(onOrdersUpdate: (List<Order>) -> Unit, onError: (Exception) -> Unit): ListenerRegistration {
         return db.collection("orders")
             .whereEqualTo("status", "Pending")
             .addSnapshotListener { snapshot, e ->
-                if (e != null) {
-                    onError(e)
-                    return@addSnapshotListener
-                }
-                
-                val orders = snapshot?.documents?.mapNotNull { doc ->
-                    try {
-                        val id = doc.getString("id") ?: ""
-                        val customerId = doc.getString("customerId") ?: ""
-                        val status = doc.getString("status") ?: ""
-                        val cost = doc.getDouble("cost") ?: 0.0
-                        val distanceKm = doc.getDouble("distanceKm") ?: 0.0
-                        val size = doc.getString("size") ?: "Medium"
-                        
-                        val pickupMap = doc.get("pickup") as? Map<String, Any>
-                        val pickup = Location(
-                            lat = pickupMap?.get("lat") as? Double ?: 0.0,
-                            lng = pickupMap?.get("lng") as? Double ?: 0.0,
-                            address = pickupMap?.get("address") as? String ?: ""
-                        )
-
-                        val dropoffMap = doc.get("dropoff") as? Map<String, Any>
-                        val dropoff = Location(
-                            lat = dropoffMap?.get("lat") as? Double ?: 0.0,
-                            lng = dropoffMap?.get("lng") as? Double ?: 0.0,
-                            address = dropoffMap?.get("address") as? String ?: ""
-                        )
-
-                        Order(
-                            id = id,
-                            customerId = customerId,
-                            status = status,
-                            cost = cost,
-                            distanceKm = distanceKm,
-                            pickup = pickup,
-                            dropoff = dropoff,
-                            size = size
-                        )
-                    } catch (e: Exception) {
-                        null
-                    }
-                } ?: emptyList()
-                
+                if (e != null) { onError(e); return@addSnapshotListener }
+                val orders = snapshot?.documents?.mapNotNull { doc -> parseOrder(doc) } ?: emptyList()
                 onOrdersUpdate(orders)
             }
     }
 
-    fun updateOrderStatus(docId: String, newStatus: String, driverId: String, onSuccess: () -> Unit, onFailure: (Exception) -> Unit) {
-        // Warning: In createOrder we used .add(orderMap) which creates a random Doc ID, 
-        // but stored 'id' inside the map. Usually we need the Doc ID to update.
-        // For this MVP, we will query by the internal ID or just hope we can get the document ID from the snapshot.
-        // Update: In listenToPendingOrders, we mapped from 'doc'. We should probably store the Firestore Document ID too.
-        // To keep it simple, let's query where 'id' == order.id if we don't have the doc id, 
-        // OR better: In createOrder, let's set the document ID to match the Order ID for easier access.
-        
-        db.collection("orders").whereEqualTo("id", docId).get()
-            .addOnSuccessListener { documents ->
-                for (document in documents) {
-                    db.collection("orders").document(document.id)
-                        .update(mapOf(
-                            "status" to newStatus,
-                            "driverId" to driverId
-                        ))
-                        .addOnSuccessListener { onSuccess() }
-                        .addOnFailureListener { onFailure(it) }
+    fun getDriverOrders(driverId: String, onOrdersUpdate: (List<Order>) -> Unit, onError: (Exception) -> Unit): ListenerRegistration {
+        return db.collection("orders")
+            .whereEqualTo("driverId", driverId)
+            .addSnapshotListener { snapshot, e ->
+                if (e != null) { onError(e); return@addSnapshotListener }
+                val orders = snapshot?.documents?.mapNotNull { doc -> parseOrder(doc) } ?: emptyList()
+                onOrdersUpdate(orders)
+            }
+    }
+
+    fun acceptOrder(orderId: String, driverId: String, onSuccess: () -> Unit, onFailure: (Exception) -> Unit) {
+        db.collection("orders").document(orderId)
+            .update(mapOf(
+                "status" to "Accepted",
+                "driverId" to driverId
+            ))
+            .addOnSuccessListener { onSuccess() }
+            .addOnFailureListener { onFailure(it) }
+    }
+
+    fun updateStatus(orderId: String, newStatus: String, onSuccess: () -> Unit, onFailure: (Exception) -> Unit) {
+        db.collection("orders").document(orderId)
+            .update("status", newStatus)
+            .addOnSuccessListener { onSuccess() }
+            .addOnFailureListener { onFailure(it) }
+    }
+
+    // --- NEW: Live Tracking Methods ---
+
+    // For Driver: Update current location
+    fun updateDriverLocation(orderId: String, lat: Double, lng: Double) {
+        db.collection("orders").document(orderId)
+            .update("driverLoc", mapOf("lat" to lat, "lng" to lng))
+    }
+
+    // For Customer: Listen to specific order for driver location
+    fun getOrderUpdates(orderId: String, onOrderUpdate: (Order) -> Unit): ListenerRegistration {
+         return db.collection("orders").document(orderId)
+            .addSnapshotListener { snapshot, e ->
+                if (e != null) return@addSnapshotListener
+                if (snapshot != null && snapshot.exists()) {
+                    val order = parseOrder(snapshot)
+                    if (order != null) onOrderUpdate(order)
                 }
             }
-            .addOnFailureListener { onFailure(it) }
+    }
+
+    private fun parseOrder(doc: com.google.firebase.firestore.DocumentSnapshot): Order? {
+        return try {
+            val id = doc.getString("id") ?: ""
+            val customerId = doc.getString("customerId") ?: ""
+            val status = doc.getString("status") ?: ""
+            val cost = doc.getDouble("cost") ?: 0.0
+            val distanceKm = doc.getDouble("distanceKm") ?: 0.0
+            val size = doc.getString("size") ?: "Medium"
+            val paymentMethod = doc.getString("paymentMethod") ?: "Cash"
+            val isPaid = doc.getBoolean("isPaid") ?: false
+            val driverId = doc.getString("driverId")
+            val scheduledTime = doc.getLong("scheduledTime")
+            
+            val pickupMap = doc.get("pickup") as? Map<String, Any>
+            val pickup = Location(
+                lat = pickupMap?.get("lat") as? Double ?: 0.0,
+                lng = pickupMap?.get("lng") as? Double ?: 0.0,
+                address = pickupMap?.get("address") as? String ?: ""
+            )
+
+            val dropoffMap = doc.get("dropoff") as? Map<String, Any>
+            val dropoff = Location(
+                lat = dropoffMap?.get("lat") as? Double ?: 0.0,
+                lng = dropoffMap?.get("lng") as? Double ?: 0.0,
+                address = dropoffMap?.get("address") as? String ?: ""
+            )
+            
+            // Extract Driver Location if available
+            // We don't store it in the Order model for listing, but we need it for tracking
+            // Use a transient property or new model? For MVP, let's keep Order clean but exposing it might be tricky.
+            // Let's rely on getOrderUpdates returning the Order, AND let's modify Order model to include driverLoc?
+            // Actually, modifying model is safer. Let's do that in a separate step or assume it exists.
+            // Wait, I need to update Order.kt first to allow driverLoc field.
+            
+            // Re-reading file showed I missed modifying Order.kt. I will do it next.
+            // For now, let's return Order. 
+
+            val driverLocMap = doc.get("driverLoc") as? Map<String, Any>
+            val driverLoc = if (driverLocMap != null) {
+                Location(
+                    lat = driverLocMap["lat"] as? Double ?: 0.0,
+                    lng = driverLocMap["lng"] as? Double ?: 0.0,
+                    address = ""
+                )
+            } else null
+
+            Order(
+                id = id,
+                customerId = customerId,
+                status = status,
+                cost = cost,
+                distanceKm = distanceKm,
+                pickup = pickup,
+                dropoff = dropoff,
+                size = size,
+                paymentMethod = paymentMethod,
+                isPaid = isPaid,
+                driverId = driverId,
+                driverLoc = driverLoc,
+                scheduledTime = scheduledTime
+            )
+        } catch (e: Exception) {
+            null
+        }
     }
 }

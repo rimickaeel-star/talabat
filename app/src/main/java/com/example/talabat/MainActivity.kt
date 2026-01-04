@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import com.example.talabat.data.AuthRepository
 import com.example.talabat.ui.auth.LoginScreen
 import com.example.talabat.ui.customer.CustomerHomeScreen
 import com.example.talabat.ui.driver.DriverHomeScreen
@@ -18,7 +19,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             TalabatTheme {
-                // A surface container using the 'background' color from the theme
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     TalabatApp()
                 }
@@ -29,13 +29,17 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun TalabatApp() {
-    // Simple state-based navigation for MVP
-    // "auth", "customer", "driver"
-    var currentScreen by remember { mutableStateOf("auth") }
+    val authRepo = remember { AuthRepository() }
+    val currentUser = authRepo.getCurrentUser()
+    
+    // Determine start destination
+    // If user is null -> Auth
+    // If user exists -> Customer (For now, defaulting to customer)
+    var currentScreen by remember { mutableStateOf(if (currentUser != null) "customer" else "auth") }
 
     when (currentScreen) {
-        "auth" -> LoginScreen(onLoginSuccess = { role ->
-            currentScreen = role // "customer" or "driver"
+        "auth" -> LoginScreen(onLoginSuccess = {
+            currentScreen = "customer" // Default to customer after login
         })
         "customer" -> CustomerHomeScreen()
         "driver" -> DriverHomeScreen()
